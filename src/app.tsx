@@ -7,6 +7,7 @@ import type {PropsWithChildren} from 'react'
 import {useTabBarPageClass} from '@/hooks/useTabBarPageClass'
 import {AuthProvider} from '@/contexts/AuthContext'
 import {useA11yStore, COLOR_THEME_CLASS} from '@/store/a11y'
+import AiChatWidget from '@/components/AiChatWidget'
 
 import './app.scss'
 
@@ -15,7 +16,12 @@ const AppContent: React.FC<PropsWithChildren<unknown>> = ({children}) => {
   const {colorTheme} = useA11yStore()
   const themeClass = COLOR_THEME_CLASS[colorTheme]
 
-  return <div className={themeClass || undefined}>{children}</div>
+  return (
+    <div className={themeClass || undefined}>
+      {children}
+      <AiChatWidget />
+    </div>
+  )
 }
 
 const App: React.FC = ({children}: PropsWithChildren<unknown>) => {
