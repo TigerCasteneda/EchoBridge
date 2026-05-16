@@ -1,1 +1,0 @@
-ALTER TABLE avatar_models ADD COLUMN IF NOT EXISTS narration TEXT;

@@ -27,6 +27,10 @@ lerna-debug.log*
 *.sublime-workspace
 *.code-workspace
 
+# Miaoda platform artifacts
+.skills/
+tasks/
+
 # local env files
 .env*.local
 *.rest
