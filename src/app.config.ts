@@ -10,6 +10,10 @@ const pages = [
   'pages/memory/index',
   'pages/community/index',
   'pages/avatar/index',
+  // Admin
+  'pages/admin/index',
+  'pages/admin/edit',
+  'pages/admin/zones',
 ]
 
 export default defineAppConfig({

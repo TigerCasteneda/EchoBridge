@@ -200,6 +200,25 @@ export default function SettingsPage() {
           </div>
         </div>
 
+        {/* 管理员后台入口 — 仅 admin 角色可见 */}
+        {(profile as {role?: string} | null)?.role === 'admin' && (
+          <div className="bg-card rounded-2xl shadow-card p-4 mb-4">
+            <div className="flex items-center gap-2 mb-4">
+              <div className="i-mdi-shield-crown-outline text-3xl text-primary" />
+              <span className="text-2xl font-bold text-foreground">管理员</span>
+            </div>
+            <button
+              type="button"
+              className="w-full flex items-center gap-3 py-3 px-4 bg-primary/10 rounded-xl leading-none"
+              onClick={() => Taro.navigateTo({url: '/pages/admin/index'})}
+            >
+              <div className="i-mdi-view-dashboard-outline text-2xl text-primary" />
+              <span className="text-2xl text-primary flex-1">管理员后台</span>
+              <div className="i-mdi-chevron-right text-2xl text-primary" />
+            </button>
+          </div>
+        )}
+
         {/* 恢复默认 */}
         <button
           type="button"

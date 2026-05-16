@@ -346,3 +346,84 @@ export async function saveAvatarPreference(userId: string, avatarId: string): Pr
     {onConflict: 'user_id'}
   )
 }
+
+// ===== 管理员后台 =====
+const SUPABASE_URL = process.env.TARO_APP_SUPABASE_URL!
+
+async function adminManage(
+  action: string,
+  payload: Record<string, unknown>
+): Promise<{success: boolean; id?: string; error?: string}> {
+  const {data: {session}} = await supabase.auth.getSession()
+  const token = session?.access_token ?? ''
+  const res = await supabase.functions.invoke('admin-manage', {
+    body: {action, payload},
+    headers: {Authorization: `Bearer ${token}`},
+  })
+  if (res.error) {
+    const msg = await res.error?.context?.text?.()
+    return {success: false, error: msg || res.error.message}
+  }
+  return res.data as {success: boolean; id?: string; error?: string}
+}
+
+export async function fetchAllExhibitsAdmin(): Promise<Exhibit[]> {
+  const {data, error} = await supabase
+    .from('exhibits')
+    .select('*, zone:zones(id,name)')
+    .order('sort_order', {ascending: true})
+    .order('created_at', {ascending: false})
+    .limit(500)
+  if (error) {
+    console.error('fetchAllExhibitsAdmin error:', error)
+    return []
+  }
+  return Array.isArray(data) ? (data as unknown as Exhibit[]) : []
+}
+
+export interface ExhibitUpsertPayload {
+  id?: string
+  zone_id: string
+  name: string
+  subtitle?: string | null
+  description?: string | null
+  detail_text?: string | null
+  image_url?: string | null
+  sign_video_url?: string | null
+  keywords?: string[]
+  sort_order?: number
+}
+
+export async function upsertExhibit(
+  payload: ExhibitUpsertPayload
+): Promise<{success: boolean; id?: string; error?: string}> {
+  return adminManage('upsert_exhibit', payload as unknown as Record<string, unknown>)
+}
+
+export async function deleteExhibit(
+  id: string
+): Promise<{success: boolean; error?: string}> {
+  return adminManage('delete_exhibit', {id})
+}
+
+export interface ZoneUpsertPayload {
+  id?: string
+  name: string
+  description?: string | null
+  icon?: string
+  color?: string
+  floor?: number | null
+  sort_order?: number
+}
+
+export async function upsertZone(
+  payload: ZoneUpsertPayload
+): Promise<{success: boolean; id?: string; error?: string}> {
+  return adminManage('upsert_zone', payload as unknown as Record<string, unknown>)
+}
+
+export async function deleteZone(
+  id: string
+): Promise<{success: boolean; error?: string}> {
+  return adminManage('delete_zone', {id})
+}
