@@ -1,14 +1,13 @@
 import {useState, useCallback, useEffect, useMemo} from 'react'
 import Taro, {useShareAppMessage, useShareTimeline, useDidShow} from '@tarojs/taro'
-import {WebView} from '@tarojs/components'
 import {useAuth} from '@/contexts/AuthContext'
 import {
   fetchAvatarPreference, saveAvatarPreference,
-  fetchMyModels, saveModelRecord, deleteModel, toggleModelPublic,
+  fetchMyModels, saveModelRecord, deleteModel, toggleModelPublic, updateModelNarration,
   type AvatarModel,
 } from '@/db/api'
 import {AVATAR_CATALOG, type AvatarConfig} from '@/db/types'
-import {selectMessageFile, uploadToSupabase} from '@/utils/upload'
+import {selectMessageFile} from '@/utils/upload'
 import {supabase} from '@/client/supabase'
 
 // 手语动作帧序列（纯CSS关键帧动画）
@@ -228,11 +227,12 @@ export default function AvatarPage() {
   const [models, setModels] = useState<AvatarModel[]>([])
   const [loadingModels, setLoadingModels] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)  // WebView 地址
   const [uploadProgress, setUploadProgress] = useState(0)
 
-  const supabaseUrl = process.env.TARO_APP_SUPABASE_URL || ''
-  const viewerBase = `${supabaseUrl}/functions/v1/model-viewer`
+  // 讲解文字编辑弹窗
+  const [editingModel, setEditingModel] = useState<AvatarModel | null>(null)
+  const [editNarration, setEditNarration] = useState('')
+  const [savingNarration, setSavingNarration] = useState(false)
 
   const loadModels = useCallback(async () => {
     if (!user) return
@@ -274,31 +274,177 @@ export default function AvatarPage() {
       Taro.showToast({title: '请选择 .glb 格式文件', icon: 'none'})
       return
     }
+    const fileSizeBytes = (file as any).size || 0
+    if (fileSizeBytes > 100 * 1024 * 1024) {
+      Taro.showToast({title: '文件不能超过 100 MB', icon: 'none'})
+      return
+    }
+    // 大文件提前提示
+    if (fileSizeBytes > 50 * 1024 * 1024) {
+      Taro.showToast({title: '文件较大，上传和加载可能需要较长时间', icon: 'none'})
+    }
     const modelName = fileName.replace(/\.glb$/i, '')
 
     setUploading(true)
     setUploadProgress(10)
     try {
-      // 为 GLB 补充 type 字段（微信选文件可能缺 type）
-      const fileWithType = {
-        ...(file as any),
-        type: (file as any).type || 'model/gltf-binary',
+      const supabaseUrl = process.env.TARO_APP_SUPABASE_URL || ''
+      const anonKey = process.env.TARO_APP_SUPABASE_ANON_KEY || ''
+      const ext = fileName.split('.').pop()?.toLowerCase() || 'glb'
+      const storagePath = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
+
+      const {data: sessionData} = await supabase.auth.getSession()
+      const accessToken = sessionData?.session?.access_token || anonKey
+
+      // ── TUS 分块上传，绕开平台代理的单次请求体大小限制 ──────────
+      // 每块 6 MB，每个 PATCH 请求体远小于代理 body 上限。
+      const CHUNK = 6 * 1024 * 1024 // 6 MB / chunk
+      const isWeapp = Taro.getEnv() === Taro.ENV_TYPE.WEAPP
+
+      // 纯 JS base64（只处理 ASCII 字符串，用于 TUS metadata）
+      const b64 = (str: string) => {
+        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+        let out = ''
+        let i = 0
+        const bytes: number[] = []
+        for (let k = 0; k < str.length; k++) bytes.push(str.charCodeAt(k))
+        while (i < bytes.length) {
+          const b0 = bytes[i++] ?? 0, b1 = bytes[i++] ?? 0, b2 = bytes[i++] ?? 0
+          out += chars[b0 >> 2]
+          out += chars[((b0 & 3) << 4) | (b1 >> 4)]
+          out += i - 1 < bytes.length + 1 ? chars[((b1 & 15) << 2) | (b2 >> 6)] : '='
+          out += i <= bytes.length ? chars[b2 & 63] : '='
+        }
+        return out
       }
-      const result = await uploadToSupabase(fileWithType as any, {
-        bucket: 'models',
-        userId: user.id,
-      })
-      if (!result.success || !result.data) {
-        throw new Error(result.error || '上传失败')
+
+      const tusHeaders: Record<string, string> = {
+        'Authorization': `Bearer ${accessToken}`,
+        'apikey': anonKey,
+        'Tus-Resumable': '1.0.0',
       }
-      setUploadProgress(80)
-      const {data: urlData} = supabase.storage.from('models').getPublicUrl(result.data.path)
+
+      // Step 1: 创建 TUS 上传任务（空 body POST）
+      const metadata = [
+        `bucketName ${b64('models')}`,
+        `objectName ${b64(storagePath)}`,
+        `contentType ${b64('model/gltf-binary')}`,
+        `cacheControl ${b64('3600')}`,
+      ].join(',')
+
+      let uploadLocation = ''
+      if (isWeapp) {
+        const createRes = await new Promise<any>((resolve, reject) => {
+          Taro.request({
+            url: `${supabaseUrl}/storage/v1/upload/resumable`,
+            method: 'POST',
+            header: {
+              ...tusHeaders,
+              'Upload-Length': String(fileSizeBytes),
+              'Upload-Metadata': metadata,
+              'Content-Length': '0',
+            },
+            data: '',
+            success: resolve,
+            fail: reject,
+          })
+        })
+        if (createRes.statusCode !== 201) {
+          throw new Error(`TUS 创建失败: ${JSON.stringify(createRes.data)}`)
+        }
+        uploadLocation = createRes.header?.['Location'] || createRes.header?.['location'] || ''
+      } else {
+        const createRes = await fetch(`${supabaseUrl}/storage/v1/upload/resumable`, {
+          method: 'POST',
+          headers: {
+            ...tusHeaders,
+            'Upload-Length': String(fileSizeBytes),
+            'Upload-Metadata': metadata,
+            'Content-Length': '0',
+          },
+        })
+        if (createRes.status !== 201) {
+          throw new Error(`TUS 创建失败: ${createRes.status}`)
+        }
+        uploadLocation = createRes.headers.get('Location') || ''
+      }
+
+      if (!uploadLocation) throw new Error('TUS 未返回上传地址')
+      // 转为绝对 URL
+      if (uploadLocation.startsWith('/')) {
+        uploadLocation = `${supabaseUrl}${uploadLocation}`
+      }
+
+      // Step 2: 分块 PATCH 上传
+      const totalChunks = Math.ceil(fileSizeBytes / CHUNK)
+      for (let ci = 0; ci < totalChunks; ci++) {
+        const offset = ci * CHUNK
+        const chunkSize = Math.min(CHUNK, fileSizeBytes - offset)
+
+        setUploadProgress(10 + Math.round(((ci + 0.5) / totalChunks) * 80))
+
+        if (isWeapp) {
+          // 微信：用 getFileSystemManager 读取 ArrayBuffer 分块
+          const fs = Taro.getFileSystemManager()
+          const tempPath = (file as any).tempFilePath as string
+          const chunkBuf: ArrayBuffer = await new Promise((resolve, reject) => {
+            fs.readFile({
+              filePath: tempPath,
+              position: offset,
+              length: chunkSize,
+              success: (r: any) => resolve(r.data as ArrayBuffer),
+              fail: (e: any) => reject(new Error(e.errMsg || '读取文件失败')),
+            })
+          })
+          const patchRes = await new Promise<any>((resolve, reject) => {
+            Taro.request({
+              url: uploadLocation,
+              method: 'PATCH',
+              header: {
+                ...tusHeaders,
+                'Content-Type': 'application/offset+octet-stream',
+                'Content-Length': String(chunkSize),
+                'Upload-Offset': String(offset),
+              },
+              data: chunkBuf,
+              responseType: 'text',
+              success: resolve,
+              fail: reject,
+            })
+          })
+          if (patchRes.statusCode !== 204 && patchRes.statusCode !== 200) {
+            throw new Error(`分块 ${ci + 1} 上传失败: ${patchRes.statusCode} ${JSON.stringify(patchRes.data)}`)
+          }
+        } else {
+          // H5：用 File.slice 读取分块
+          const fileObj = file as File
+          const chunk = fileObj.slice(offset, offset + chunkSize)
+          const patchRes = await fetch(uploadLocation, {
+            method: 'PATCH',
+            headers: {
+              ...tusHeaders,
+              'Content-Type': 'application/offset+octet-stream',
+              'Content-Length': String(chunkSize),
+              'Upload-Offset': String(offset),
+            },
+            body: chunk,
+          })
+          if (patchRes.status !== 204 && patchRes.status !== 200) {
+            const msg = await patchRes.text()
+            throw new Error(`分块 ${ci + 1} 上传失败: ${patchRes.status} ${msg}`)
+          }
+        }
+      }
+
+      setUploadProgress(92)
+      const publicUrl = `${supabaseUrl}/storage/v1/object/public/models/${storagePath}`
+
       await saveModelRecord({
         user_id: user.id,
         name: modelName,
-        file_path: result.data.path,
-        file_url: urlData.publicUrl,
-        file_size: (file as any).size,
+        file_path: storagePath,
+        file_url: publicUrl,
+        file_size: fileSizeBytes,
       })
       setUploadProgress(100)
       Taro.showToast({title: '上传成功', icon: 'success'})
@@ -311,11 +457,12 @@ export default function AvatarPage() {
     }
   }, [user, loadModels])
 
-  /** 打开 WebView 预览 */
+  /** 打开 model-preview 独立页预览（携带讲解文字） */
   const handlePreview = useCallback((model: AvatarModel) => {
-    const url = `${viewerBase}?url=${encodeURIComponent(model.file_url)}&name=${encodeURIComponent(model.name)}`
-    setPreviewUrl(url)
-  }, [viewerBase])
+    Taro.navigateTo({
+      url: `/pages/model-preview/index?url=${encodeURIComponent(model.file_url)}&name=${encodeURIComponent(model.name)}${model.narration ? `&narration=${encodeURIComponent(model.narration)}` : ''}`,
+    })
+  }, [])
 
   /** 删除模型 */
   const handleDelete = useCallback((model: AvatarModel) => {
@@ -345,26 +492,97 @@ export default function AvatarPage() {
     }
   }, [])
 
-  // WebView 预览模式（全屏）
-  if (previewUrl) {
+  /** 打开讲解文字编辑弹窗 */
+  const handleEditNarration = useCallback((model: AvatarModel) => {
+    setEditingModel(model)
+    setEditNarration(model.narration || '')
+  }, [])
+
+  /** 保存讲解文字 */
+  const handleSaveNarration = useCallback(async () => {
+    if (!editingModel) return
+    setSavingNarration(true)
+    try {
+      await updateModelNarration(editingModel.id, editNarration)
+      setModels(prev => prev.map(m => m.id === editingModel.id ? {...m, narration: editNarration} : m))
+      setEditingModel(null)
+      Taro.showToast({title: '讲解文字已保存', icon: 'success'})
+    } catch {
+      Taro.showToast({title: '保存失败', icon: 'none'})
+    } finally {
+      setSavingNarration(false)
+    }
+  }, [editingModel, editNarration])
+
+  // 讲解文字编辑弹窗
+  if (editingModel) {
     return (
-      <div style={{height: '100vh', display: 'flex', flexDirection: 'column'}}>
-        {/* 顶部关闭栏 */}
-        <div className="flex items-center gap-3 px-4 py-3 bg-background border-b border-border">
+      <div className="min-h-screen bg-background flex flex-col">
+        {/* 顶栏 */}
+        <div className="flex items-center gap-3 px-6 py-4 border-b border-border">
           <button
             type="button"
             className="w-14 h-14 rounded-xl bg-gradient-primary flex items-center justify-center leading-none"
-            onClick={() => setPreviewUrl(null)}
+            onClick={() => setEditingModel(null)}
           >
             <div className="i-mdi-arrow-left text-3xl text-white" />
           </button>
-          <span className="text-2xl font-bold text-foreground">3D 模型预览</span>
-          <span className="text-xl text-muted-foreground ml-2">双指缩放 · 拖动旋转</span>
+          <div className="flex flex-col">
+            <span className="text-2xl font-bold text-foreground">编辑讲解文字</span>
+            <span className="text-xl text-muted-foreground">{editingModel.name}</span>
+          </div>
         </div>
-        <WebView src={previewUrl} style={{flex: 1}} />
+
+        <div className="flex-1 px-6 py-5 flex flex-col gap-4">
+          {/* 说明 */}
+          <div className="bg-primary/10 rounded-2xl p-4 flex gap-3 items-start">
+            <div className="i-mdi-volume-high text-2xl text-primary mt-1 shrink-0" />
+            <span className="text-xl text-foreground">填写讲解内容，数字人将在展示 3D 模型时为访客朗读这段文字</span>
+          </div>
+
+          {/* 文本输入区 */}
+          <div className="border-2 border-input rounded-2xl px-4 py-3 bg-card flex-1">
+            <textarea
+              className="w-full bg-transparent outline-none text-2xl text-foreground resize-none"
+              style={{height: '40vh'}}
+              placeholder="请输入讲解内容，例如：这是一只侏罗纪晚期的马门溪龙，体长可达26米，是目前已知体型最大的蜥脚类恐龙之一……"
+              value={editNarration}
+              onInput={(e) => { const ev = e as any; setEditNarration(ev.detail?.value ?? ev.target?.value ?? '') }}
+            />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <span className="text-xl text-muted-foreground">{editNarration.length} 字</span>
+            {editNarration.length > 0 && (
+              <button
+                type="button"
+                className="text-xl text-destructive"
+                onClick={() => setEditNarration('')}
+              >清空</button>
+            )}
+          </div>
+        </div>
+
+        {/* 保存按钮 */}
+        <div className="px-6 pb-10">
+          <button
+            type="button"
+            className={`w-full py-4 rounded-2xl text-2xl font-bold flex items-center justify-center leading-none gap-2 transition ${savingNarration ? 'bg-primary/50 text-primary-foreground' : 'bg-gradient-primary text-primary-foreground shadow-elegant'}`}
+            onClick={handleSaveNarration}
+          >
+            {savingNarration ? (
+              <><div className="i-mdi-loading text-3xl animate-spin" />保存中…</>
+            ) : (
+              <><div className="i-mdi-content-save text-3xl" />保存讲解文字</>
+            )}
+          </button>
+        </div>
       </div>
     )
   }
+
+  // WebView 预览已迁移到独立的 model-preview 页面（pages/model-preview/index.tsx）
+  // wx.miniProgram.navigateBack() 可正确返回到 avatar 页面
 
   return (
     <div className="min-h-screen bg-background">
@@ -456,7 +674,7 @@ export default function AvatarPage() {
                 <div className="i-mdi-cube-send text-5xl text-primary" />
                 <span className="text-2xl font-bold text-primary">上传 GLB 模型</span>
                 <span className="text-xl text-muted-foreground">从聊天文件或设备选择 .glb 文件</span>
-                <span className="text-xl text-muted-foreground">最大 50 MB</span>
+                <span className="text-xl text-muted-foreground">最大 100 MB，支持含动画/材质的 GLB</span>
               </>
             )}
           </button>
@@ -519,11 +737,19 @@ export default function AvatarPage() {
                     </button>
                     <button
                       type="button"
+                      className="flex-1 py-3 rounded-xl bg-muted flex items-center justify-center leading-none gap-2 text-xl text-foreground font-medium"
+                      onClick={() => handleEditNarration(model)}
+                    >
+                      <div className="i-mdi-microphone-outline text-2xl" />
+                      讲解
+                    </button>
+                    <button
+                      type="button"
                       className="flex-1 py-3 rounded-xl bg-muted flex items-center justify-center leading-none gap-2 text-xl text-muted-foreground font-medium"
                       onClick={() => handleTogglePublic(model)}
                     >
                       <div className={`${model.is_public ? 'i-mdi-lock-outline' : 'i-mdi-earth'} text-2xl`} />
-                      {model.is_public ? '设为私有' : '设为公开'}
+                      {model.is_public ? '私有' : '公开'}
                     </button>
                     <button
                       type="button"
@@ -533,6 +759,13 @@ export default function AvatarPage() {
                       <div className="i-mdi-delete-outline text-2xl text-destructive" />
                     </button>
                   </div>
+                  {/* 有讲解文字时显示摘要 */}
+                  {model.narration && (
+                    <div className="mt-3 bg-muted rounded-xl px-3 py-2 flex items-start gap-2">
+                      <div className="i-mdi-volume-high text-xl text-primary mt-1 shrink-0" />
+                      <span className="text-xl text-muted-foreground line-clamp-2">{model.narration}</span>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

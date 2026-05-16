@@ -3,6 +3,7 @@ import Taro, {useDidShow, useShareAppMessage, useShareTimeline} from '@tarojs/ta
 import {Image} from '@tarojs/components'
 import {fetchVisitRecords} from '@/db/api'
 import {useAuth} from '@/contexts/AuthContext'
+import {useT} from '@/i18n'
 import type {VisitRecord} from '@/db/types'
 
 type Tab = 'all' | 'favorites'
@@ -17,6 +18,7 @@ export default function RecordsPage() {
   useShareTimeline(() => ({title: '回声桥 — 我的参观记录'}))
 
   const {user} = useAuth()
+  const {t} = useT()
   const [records, setRecords] = useState<VisitRecord[]>([])
   const [loading, setLoading] = useState(false)
   const [tab, setTab] = useState<Tab>('all')
@@ -35,7 +37,13 @@ export default function RecordsPage() {
 
   useDidShow(() => {
     loadRecords()
+    Taro.setNavigationBarTitle({title: t.tabRecords})
   })
+
+  // 语言切换时同步更新导航标题
+  useEffect(() => {
+    Taro.setNavigationBarTitle({title: t.tabRecords})
+  }, [t.tabRecords])
 
   const displayed = tab === 'favorites'
     ? records.filter((r) => r.is_favorited)
@@ -51,18 +59,18 @@ export default function RecordsPage() {
     <div className="min-h-screen bg-background">
       {/* Hero */}
       <div className="bg-gradient-hero px-6 pt-6 pb-8">
-        <h1 className="text-3xl font-bold text-white mb-1">参观记录</h1>
-        <p className="text-xl text-white/70">记录每一段博物馆之旅</p>
+        <h1 className="text-3xl font-bold text-white mb-1">{t.recordsTitle}</h1>
+        <p className="text-xl text-white/70">{t.recordsSubtitle}</p>
         <div className="flex items-center gap-4 mt-4">
           <div className="bg-white/15 rounded-xl px-4 py-3 flex-1 text-center">
             <p className="text-3xl font-bold text-white">{records.length}</p>
-            <p className="text-xl text-white/70">浏览展品</p>
+            <p className="text-xl text-white/70">{t.browsed}</p>
           </div>
           <div className="bg-white/15 rounded-xl px-4 py-3 flex-1 text-center">
             <p className="text-3xl font-bold text-white">
               {records.filter((r) => r.is_favorited).length}
             </p>
-            <p className="text-xl text-white/70">收藏展品</p>
+            <p className="text-xl text-white/70">{t.favoriteCount}</p>
           </div>
         </div>
         {/* AI 回忆入口 */}
@@ -76,8 +84,8 @@ export default function RecordsPage() {
               <div className="i-mdi-creation text-2xl text-white" />
             </div>
             <div className="flex-1 text-left">
-              <p className="text-2xl font-bold text-white">生成今日参观回忆</p>
-              <p className="text-xl text-white/70">用 AI 将你的参观化为专属叙事</p>
+              <p className="text-2xl font-bold text-white">{t.aiMemoryBtn}</p>
+              <p className="text-xl text-white/70">{t.aiMemoryDesc}</p>
             </div>
             <div className="i-mdi-chevron-right text-2xl text-white/70" />
           </button>
@@ -89,16 +97,14 @@ export default function RecordsPage() {
         <div className="px-6 mt-6">
           <div className="bg-card rounded-2xl shadow-card p-6 flex flex-col items-center gap-4">
             <div className="i-mdi-account-circle-outline text-6xl text-muted-foreground" />
-            <p className="text-2xl font-bold text-foreground">登录后查看参观记录</p>
-            <p className="text-xl text-muted-foreground text-center">
-              记录您的每次参观，收藏喜爱的展品
-            </p>
+            <p className="text-2xl font-bold text-foreground">{t.loginToView}</p>
+            <p className="text-xl text-muted-foreground text-center">{t.loginToViewDesc}</p>
             <button
               type="button"
               className="px-6 py-3 bg-gradient-primary rounded-xl text-primary-foreground text-2xl font-bold flex items-center justify-center leading-none"
               onClick={() => Taro.navigateTo({url: '/pages/login/index'})}
             >
-              立即登录
+              {t.login}
             </button>
           </div>
         </div>
@@ -115,7 +121,7 @@ export default function RecordsPage() {
                 onClick={() => setTab('all')}
               >
                 <div className="i-mdi-clock-outline text-2xl" />
-                全部记录
+                {t.tabAll}
               </button>
               <button
                 type="button"
@@ -123,7 +129,7 @@ export default function RecordsPage() {
                 onClick={() => setTab('favorites')}
               >
                 <div className="i-mdi-heart-outline text-2xl" />
-                我的收藏
+                {t.tabFavorites}
               </button>
             </div>
           </div>
@@ -133,25 +139,23 @@ export default function RecordsPage() {
             {loading ? (
               <div className="flex flex-col items-center py-12 gap-3">
                 <div className="i-mdi-loading text-5xl text-primary animate-spin" />
-                <p className="text-2xl text-muted-foreground">加载中...</p>
+                <p className="text-2xl text-muted-foreground">{t.loading}</p>
               </div>
             ) : displayed.length === 0 ? (
               <div className="flex flex-col items-center py-16 gap-4">
                 <div className="i-mdi-folder-open-outline text-6xl text-muted-foreground" />
                 <p className="text-2xl font-bold text-foreground">
-                  {tab === 'favorites' ? '还没有收藏的展品' : '还没有参观记录'}
+                  {tab === 'favorites' ? t.emptyFavorites : t.emptyRecords}
                 </p>
                 <p className="text-xl text-muted-foreground text-center">
-                  {tab === 'favorites'
-                    ? '在展品详情页点击心形图标即可收藏'
-                    : '浏览展品后，记录将在这里显示'}
+                  {tab === 'favorites' ? t.emptyFavoritesDesc : t.emptyRecordsDesc}
                 </p>
                 <button
                   type="button"
                   className="px-6 py-3 bg-gradient-primary rounded-xl text-primary-foreground text-2xl font-bold flex items-center justify-center leading-none"
                   onClick={() => Taro.switchTab({url: '/pages/home/index'})}
                 >
-                  去参观
+                  {t.selectHall}
                 </button>
               </div>
             ) : (

@@ -10,6 +10,7 @@ const pages = [
   'pages/memory/index',
   'pages/community/index',
   'pages/avatar/index',
+  'pages/model-preview/index',
   // Admin
   'pages/admin/index',
   'pages/admin/edit',

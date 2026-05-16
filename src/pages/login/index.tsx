@@ -1,6 +1,7 @@
 import {useState, useCallback} from 'react'
 import Taro, {useShareAppMessage, useShareTimeline} from '@tarojs/taro'
 import {useAuth} from '@/contexts/AuthContext'
+import {useT} from '@/i18n'
 import {STORAGE_KEY_REDIRECT_PATH} from '@/components/RouteGuard'
 
 type Mode = 'login' | 'register'
@@ -20,6 +21,7 @@ export default function LoginPage() {
   useShareTimeline(() => ({title: '回声桥 — 听障人士博物馆无障碍导览'}))
 
   const {signInWithUsername, signUpWithUsername, signInWithWechat} = useAuth()
+  const {t} = useT()
   const [mode, setMode] = useState<Mode>('login')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -40,15 +42,15 @@ export default function LoginPage() {
 
   const handleSubmit = useCallback(async () => {
     if (!username.trim() || !password.trim()) {
-      Taro.showToast({title: '请填写用户名和密码', icon: 'none'})
+      Taro.showToast({title: t.loginEmptyError, icon: 'none'})
       return
     }
     if (!/^[a-zA-Z0-9_]+$/.test(username)) {
-      Taro.showToast({title: '用户名只能含字母、数字和下划线', icon: 'none'})
+      Taro.showToast({title: t.loginUsernameError, icon: 'none'})
       return
     }
     if (!agreed) {
-      Taro.showToast({title: '请先阅读并同意用户协议', icon: 'none'})
+      Taro.showToast({title: t.loginAgreeError, icon: 'none'})
       return
     }
     setLoading(true)
@@ -71,17 +73,17 @@ export default function LoginPage() {
           Taro.showToast({title: msg, icon: 'none'})
           return
         }
-        Taro.showToast({title: '注册成功', icon: 'success'})
+        Taro.showToast({title: t.registerSuccess, icon: 'success'})
         redirectAfterLogin()
       }
     } finally {
       setLoading(false)
     }
-  }, [username, password, agreed, mode, signInWithUsername, signUpWithUsername, redirectAfterLogin])
+  }, [username, password, agreed, mode, signInWithUsername, signUpWithUsername, redirectAfterLogin, t])
 
   const handleWechatLogin = useCallback(async () => {
     if (!agreed) {
-      Taro.showToast({title: '请先阅读并同意用户协议', icon: 'none'})
+      Taro.showToast({title: t.loginAgreeError, icon: 'none'})
       return
     }
     setLoading(true)
@@ -95,7 +97,7 @@ export default function LoginPage() {
     } finally {
       setLoading(false)
     }
-  }, [agreed, signInWithWechat, redirectAfterLogin])
+  }, [agreed, signInWithWechat, redirectAfterLogin, t])
 
   const handleGuestEntry = useCallback(() => {
     Taro.switchTab({url: '/pages/home/index'})
@@ -110,8 +112,10 @@ export default function LoginPage() {
         <div className="w-20 h-20 rounded-full bg-white/20 flex items-center justify-center mb-4">
           <div className="i-mdi-ear-hearing text-5xl text-white" />
         </div>
-        <h1 className="text-4xl font-bold text-white mb-2">回声桥</h1>
-        <p className="text-xl text-white/80 text-center">听障人士博物馆无障碍导览</p>
+        <h1 className="text-4xl font-bold text-white mb-2">{t.appName}</h1>
+        <p className="text-xl text-white/80 text-center">
+          {mode === 'login' ? t.loginSubtitle : t.registerSubtitle}
+        </p>
       </div>
 
       {/* 表单区 */}
@@ -123,24 +127,24 @@ export default function LoginPage() {
             className={`flex-1 py-3 rounded-lg text-2xl font-medium flex items-center justify-center leading-none transition ${mode === 'login' ? 'bg-primary text-primary-foreground shadow-card' : 'text-muted-foreground'}`}
             onClick={() => setMode('login')}
           >
-            登录
+            {t.loginBtn}
           </button>
           <button
             type="button"
             className={`flex-1 py-3 rounded-lg text-2xl font-medium flex items-center justify-center leading-none transition ${mode === 'register' ? 'bg-primary text-primary-foreground shadow-card' : 'text-muted-foreground'}`}
             onClick={() => setMode('register')}
           >
-            注册
+            {t.registerBtn}
           </button>
         </div>
 
         {/* 用户名输入 */}
         <div className="mb-4">
-          <span className="text-2xl text-foreground font-medium mb-2 block">用户名</span>
+          <span className="text-2xl text-foreground font-medium mb-2 block">{t.username}</span>
           <div className="border-2 border-input rounded-xl px-4 py-3 bg-card overflow-hidden">
             <input
               className="w-full text-2xl text-foreground bg-transparent outline-none"
-              placeholder="字母、数字或下划线"
+              placeholder={t.usernamePlaceholder}
               value={username}
               onInput={(e) => {
                 const ev = e as unknown as {detail?: {value?: string}; target?: {value?: string}}
@@ -152,12 +156,12 @@ export default function LoginPage() {
 
         {/* 密码输入 */}
         <div className="mb-6">
-          <span className="text-2xl text-foreground font-medium mb-2 block">密码</span>
+          <span className="text-2xl text-foreground font-medium mb-2 block">{t.password}</span>
           <div className="border-2 border-input rounded-xl px-4 py-3 bg-card overflow-hidden">
             <input
               type="password"
               className="w-full text-2xl text-foreground bg-transparent outline-none"
-              placeholder={mode === 'register' ? '至少6位' : '请输入密码'}
+              placeholder={t.passwordPlaceholder}
               value={password}
               onInput={(e) => {
                 const ev = e as unknown as {detail?: {value?: string}; target?: {value?: string}}
@@ -178,10 +182,8 @@ export default function LoginPage() {
             {agreed && <div className="i-mdi-check text-primary-foreground text-xl" />}
           </div>
           <div className="flex flex-wrap items-center gap-1">
-            <span className="text-xl text-muted-foreground">我已阅读并同意</span>
-            <span className="text-xl text-primary">《用户协议》</span>
-            <span className="text-xl text-muted-foreground">和</span>
-            <span className="text-xl text-primary">《隐私政策》</span>
+            <span className="text-xl text-muted-foreground">{t.agreeTerms}</span>
+            <span className="text-xl text-primary">{t.terms}</span>
           </div>
         </div>
 
@@ -191,7 +193,7 @@ export default function LoginPage() {
           className={`w-full py-4 rounded-xl text-2xl font-bold flex items-center justify-center leading-none transition mb-4 ${loading ? 'bg-primary/50 text-primary-foreground' : 'bg-gradient-primary text-primary-foreground shadow-elegant'}`}
           onClick={handleSubmit}
         >
-          {loading ? '处理中...' : mode === 'login' ? '登录' : '注册并登录'}
+          {loading ? '处理中...' : mode === 'login' ? t.loginBtn : t.registerBtn}
         </button>
 
         {/* 微信登录 */}
@@ -202,7 +204,7 @@ export default function LoginPage() {
             onClick={handleWechatLogin}
           >
             <div className="i-mdi-wechat text-2xl text-primary" />
-            微信一键登录
+            {t.wechatLogin}
           </button>
         ) : (
           <button
@@ -211,7 +213,7 @@ export default function LoginPage() {
             onClick={() => Taro.showToast({title: '微信登录仅在小程序中可用', icon: 'none'})}
           >
             <div className="i-mdi-wechat text-2xl" />
-            微信一键登录
+            {t.wechatLogin}
           </button>
         )}
 
@@ -222,7 +224,7 @@ export default function LoginPage() {
           onClick={handleGuestEntry}
         >
           <div className="i-mdi-walk text-2xl" />
-          以游客身份进入
+          {t.guestMode}
         </button>
 
         <div className="h-8" />

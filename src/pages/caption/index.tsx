@@ -4,6 +4,7 @@ import {useAuth} from '@/contexts/AuthContext'
 import {useA11yStore, FONT_SIZE_CLASS} from '@/store/a11y'
 import {saveSubtitleHistory} from '@/db/api'
 import {supabase} from '@/client/supabase'
+import {useT} from '@/i18n'
 
 // 多语言配置
 type LangCode = 'zh' | 'en' | 'jp'
@@ -85,6 +86,7 @@ export default function CaptionPage() {
 
   const {user} = useAuth()
   const {fontSize, keywordHighlight} = useA11yStore()
+  const {t} = useT()
   const fontClass = FONT_SIZE_CLASS[fontSize]
 
   const [isRunning, setIsRunning] = useState(false)
@@ -136,7 +138,7 @@ export default function CaptionPage() {
         },
         fail: () => {
           setPermissionDenied(true)
-          Taro.showToast({title: '需要麦克风权限以使用实时字幕功能', icon: 'none'})
+        Taro.showToast({title: t.captionMicPermission, icon: 'none'})
         },
       })
     } else {
@@ -214,7 +216,7 @@ export default function CaptionPage() {
             </button>
             <div>
               <p className="text-2xl font-bold text-white">
-                {exhibitName || '实时字幕'}
+                {exhibitName || t.captionTitle}
               </p>
               <div className="flex items-center gap-1">
                 <div
@@ -222,7 +224,7 @@ export default function CaptionPage() {
                   style={{animation: isRunning ? 'pulse 1s infinite' : 'none'}}
                 />
                 <span className="text-xl text-white/80">
-                  {isRunning ? '转写中...' : '已暂停'}
+                  {isRunning ? t.captionRunning : t.captionPaused}
                 </span>
               </div>
             </div>
@@ -251,14 +253,14 @@ export default function CaptionPage() {
         <div className="bg-destructive/10 px-4 py-3 flex items-center gap-3 flex-shrink-0">
           <div className="i-mdi-microphone-off text-2xl text-destructive" />
           <span className="text-xl text-destructive flex-1">
-            需要麦克风权限以使用实时字幕功能，请前往设置页开启
+            {t.captionMicPermission}
           </span>
           <button
             type="button"
             className="text-xl text-destructive underline"
             onClick={() => Taro.openSetting()}
           >
-            去设置
+            {t.goSettings}
           </button>
         </div>
       )}
@@ -275,7 +277,7 @@ export default function CaptionPage() {
                 <div className="i-mdi-microphone text-5xl text-muted-foreground" />
               </div>
               <p className="text-2xl text-muted-foreground text-center">
-                {isRunning ? '正在监听展厅讲解...' : '点击下方按钮开始实时字幕'}
+                {isRunning ? t.captionListening : t.captionStart}
               </p>
               {isRunning && (
                 <p className="text-xl text-muted-foreground text-center px-6">
@@ -302,7 +304,7 @@ export default function CaptionPage() {
               {/* 当前正在转写的句子 */}
               {currentPartial && (
                 <div className="rounded-xl px-4 py-3 bg-primary/5 border-l-4 border-primary border-dashed">
-                  <span className="text-xl text-muted-foreground block mb-1">转写中</span>
+                  <span className="text-xl text-muted-foreground block mb-1">{t.captionPartialLabel}</span>
                   <span className={`${fontClass} text-foreground leading-relaxed`}>
                     {currentPartial}
                     <span className="text-primary animate-pulse">|</span>
@@ -316,9 +318,9 @@ export default function CaptionPage() {
         {/* 历史侧边栏 */}
         {showHistory && (
           <div className="w-2/5 bg-muted border-l border-border overflow-y-auto px-3 py-4 flex-shrink-0">
-            <p className="text-2xl font-bold text-foreground mb-3">历史记录</p>
+            <p className="text-2xl font-bold text-foreground mb-3">{t.history}</p>
             {lines.length === 0 ? (
-              <p className="text-xl text-muted-foreground">暂无历史</p>
+              <p className="text-xl text-muted-foreground">{t.noHistory}</p>
             ) : (
               <div className="flex flex-col gap-2">
                 {[...lines].reverse().map((line) => (
@@ -343,10 +345,10 @@ export default function CaptionPage() {
           <div
             className={`text-3xl ${isRunning ? 'i-mdi-pause-circle-outline' : 'i-mdi-play-circle-outline'}`}
           />
-          {isRunning ? '暂停字幕' : '开始字幕'}
+          {isRunning ? t.captionStop : t.captionStartBtn}
         </button>
         <p className="text-xl text-muted-foreground text-center mt-2">
-          演示模式 — 实际部署时接入讯飞实时语音识别
+          {t.captionDemoNote}
         </p>
       </div>
     </div>

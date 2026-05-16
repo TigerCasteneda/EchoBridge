@@ -4,6 +4,7 @@ import {Image} from '@tarojs/components'
 import {fetchExhibitById, fetchExhibitByQrCode, upsertVisitRecord, toggleFavorite} from '@/db/api'
 import {useAuth} from '@/contexts/AuthContext'
 import {useA11yStore, FONT_SIZE_CLASS} from '@/store/a11y'
+import {useT} from '@/i18n'
 import type {Exhibit} from '@/db/types'
 
 type ViewMode = 'caption' | 'sign' | 'text'
@@ -46,6 +47,7 @@ export default function ExhibitPage() {
 
   const {user} = useAuth()
   const {fontSize, keywordHighlight} = useA11yStore()
+  const {t} = useT()
   const fontClass = FONT_SIZE_CLASS[fontSize]
 
   const [exhibit, setExhibit] = useState<Exhibit | null>(null)
@@ -71,10 +73,10 @@ export default function ExhibitPage() {
         await upsertVisitRecord(user.id, data.id)
       }
     } else {
-      Taro.showToast({title: '展品信息不存在，请重新扫码', icon: 'none'})
+      Taro.showToast({title: t.exhibitNotFound, icon: 'none'})
     }
     setLoading(false)
-  }, [exhibitId, qrCode, user])
+  }, [exhibitId, qrCode, user, t])
 
   useEffect(() => {
     loadExhibit()
@@ -82,15 +84,15 @@ export default function ExhibitPage() {
 
   const handleToggleFavorite = useCallback(async () => {
     if (!user) {
-      Taro.showToast({title: '请先登录后收藏', icon: 'none'})
+      Taro.showToast({title: t.loginRequired, icon: 'none'})
       return
     }
     if (!exhibit) return
     const next = !isFavorited
     setIsFavorited(next)
     await toggleFavorite(user.id, exhibit.id, next)
-    Taro.showToast({title: next ? '已添加到收藏' : '已取消收藏', icon: 'none'})
-  }, [user, exhibit, isFavorited])
+    Taro.showToast({title: next ? t.favorited : t.notFavorited, icon: 'none'})
+  }, [user, exhibit, isFavorited, t])
 
   const handleStartCaption = useCallback(() => {
     const url = exhibit
@@ -103,7 +105,7 @@ export default function ExhibitPage() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4">
         <div className="i-mdi-loading text-5xl text-primary animate-spin" />
-        <p className={`${fontClass} text-muted-foreground`}>加载展品信息...</p>
+        <p className={`${fontClass} text-muted-foreground`}>{t.loadingExhibit}</p>
       </div>
     )
   }
@@ -112,8 +114,7 @@ export default function ExhibitPage() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 px-6">
         <div className="i-mdi-alert-circle-outline text-6xl text-destructive" />
-        <p className={`${fontClass} text-foreground text-center`}>展品信息不存在</p>
-        <p className={`text-2xl text-muted-foreground text-center`}>请重新扫描展品二维码</p>
+        <p className={`${fontClass} text-foreground text-center`}>{t.exhibitNotFound}</p>
         <button
           type="button"
           className="mt-4 w-14 h-14 rounded-xl bg-gradient-primary flex items-center justify-center leading-none"
@@ -188,9 +189,9 @@ export default function ExhibitPage() {
       <div className="px-6 mt-4">
         <div className="flex items-center gap-2 bg-muted rounded-xl p-1">
           {[
-            {key: 'text' as ViewMode, icon: 'i-mdi-text-box-outline', label: '图文'},
-            {key: 'sign' as ViewMode, icon: 'i-mdi-hand-wave', label: '手语'},
-            {key: 'caption' as ViewMode, icon: 'i-mdi-closed-caption', label: '字幕'},
+            {key: 'text' as ViewMode, icon: 'i-mdi-text-box-outline', label: t.modeText},
+            {key: 'sign' as ViewMode, icon: 'i-mdi-hand-wave', label: t.modeSign},
+            {key: 'caption' as ViewMode, icon: 'i-mdi-closed-caption', label: t.modeCaption},
           ].map(({key, icon, label}) => (
             <button
               key={key}

@@ -435,6 +435,7 @@ export interface AvatarModel {
   user_id: string
   name: string
   description: string | null
+  narration: string | null
   file_path: string
   file_url: string
   file_size: number | null
@@ -459,11 +460,21 @@ export async function saveModelRecord(payload: {
   user_id: string
   name: string
   description?: string
+  narration?: string
   file_path: string
   file_url: string
   file_size?: number
 }): Promise<void> {
   const {error} = await supabase.from('avatar_models').insert(payload)
+  if (error) throw error
+}
+
+/** 更新模型讲解文字 */
+export async function updateModelNarration(id: string, narration: string): Promise<void> {
+  const {error} = await supabase
+    .from('avatar_models')
+    .update({narration})
+    .eq('id', id)
   if (error) throw error
 }
 

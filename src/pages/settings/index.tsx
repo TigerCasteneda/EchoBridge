@@ -1,22 +1,9 @@
-import {useCallback} from 'react'
-import Taro, {useShareAppMessage, useShareTimeline} from '@tarojs/taro'
+import {useCallback, useEffect} from 'react'
+import Taro, {useShareAppMessage, useShareTimeline, useDidShow} from '@tarojs/taro'
 import {useAuth} from '@/contexts/AuthContext'
 import {useA11yStore, FONT_SIZE_CLASS} from '@/store/a11y'
+import {useT, useLangStore} from '@/i18n'
 import type {FontSize, ColorTheme} from '@/db/types'
-
-const FONT_OPTIONS: {value: FontSize; label: string; example: string}[] = [
-  {value: 'small', label: '小', example: '文字示例'},
-  {value: 'medium', label: '中', example: '文字示例'},
-  {value: 'large', label: '大', example: '文字示例'},
-  {value: 'xlarge', label: '特大', example: '文字示例'},
-]
-
-const THEME_OPTIONS: {value: ColorTheme; label: string; desc: string; icon: string}[] = [
-  {value: 'default', label: '标准', desc: '清新青绿色调', icon: 'i-mdi-brightness-6'},
-  {value: 'high-contrast', label: '高对比', desc: '黑底白字，最高可读性', icon: 'i-mdi-contrast-circle'},
-  {value: 'eye-care', label: '护眼', desc: '暖黄底色，减少蓝光', icon: 'i-mdi-eye-outline'},
-  {value: 'dark', label: '暗色', desc: '低亮度，适合弱光环境', icon: 'i-mdi-weather-night'},
-]
 
 export default function SettingsPage() {
   useShareAppMessage(() => ({title: '回声桥 — 无障碍设置'}))
@@ -24,8 +11,32 @@ export default function SettingsPage() {
 
   const {user, profile, signOut} = useAuth()
   const {fontSize, colorTheme, keywordHighlight, setFontSize, setColorTheme, setKeywordHighlight, resetSettings} = useA11yStore()
+  const {t, lang} = useT()
+  const {setLang} = useLangStore()
 
   const fontClass = FONT_SIZE_CLASS[fontSize]
+
+  // 导航标题随语言切换
+  useDidShow(() => {
+    Taro.setNavigationBarTitle({title: t.tabSettings})
+  })
+  useEffect(() => {
+    Taro.setNavigationBarTitle({title: t.tabSettings})
+  }, [t.tabSettings])
+
+  const FONT_OPTIONS: {value: FontSize; label: string; example: string}[] = [
+    {value: 'small', label: t.fontSmall, example: t.previewText.slice(0, 4)},
+    {value: 'medium', label: t.fontMedium, example: t.previewText.slice(0, 4)},
+    {value: 'large', label: t.fontLarge, example: t.previewText.slice(0, 4)},
+    {value: 'xlarge', label: t.fontXLarge, example: t.previewText.slice(0, 4)},
+  ]
+
+  const THEME_OPTIONS: {value: ColorTheme; label: string; desc: string; icon: string}[] = [
+    {value: 'default', label: t.themeDefault, desc: t.themeDefaultDesc, icon: 'i-mdi-brightness-6'},
+    {value: 'high-contrast', label: t.themeHighContrast, desc: t.themeHighContrastDesc, icon: 'i-mdi-contrast-circle'},
+    {value: 'eye-care', label: t.themeEyeCare, desc: t.themeEyeCareDesc, icon: 'i-mdi-eye-outline'},
+    {value: 'dark', label: t.themeDark, desc: t.themeDarkDesc, icon: 'i-mdi-weather-night'},
+  ]
 
   const handleSignOut = useCallback(async () => {
     await signOut()
@@ -34,15 +45,15 @@ export default function SettingsPage() {
 
   const handleReset = useCallback(() => {
     resetSettings()
-    Taro.showToast({title: '已恢复默认设置', icon: 'success'})
-  }, [resetSettings])
+    Taro.showToast({title: t.resetSuccess, icon: 'success'})
+  }, [resetSettings, t])
 
   return (
     <div className="min-h-screen bg-background">
       {/* Hero */}
       <div className="bg-gradient-hero px-6 pt-6 pb-8">
-        <h1 className="text-3xl font-bold text-white mb-1">无障碍设置</h1>
-        <p className="text-xl text-white/70">根据需要定制您的参观体验</p>
+        <h1 className="text-3xl font-bold text-white mb-1">{t.settingsTitle}</h1>
+        <p className="text-xl text-white/70">{t.settingsSubtitle}</p>
 
         {/* 用户信息 */}
         <div className="mt-4 bg-white/15 rounded-2xl p-4 flex items-center gap-4">
@@ -53,14 +64,14 @@ export default function SettingsPage() {
             {user ? (
               <>
                 <p className="text-2xl font-bold text-white">
-                  {(profile as {username?: string} | null)?.username || '访客'}
+                  {(profile as {username?: string} | null)?.username || t.guestMode}
                 </p>
-                <p className="text-xl text-white/70">已登录</p>
+                <p className="text-xl text-white/70">{t.loggedIn}</p>
               </>
             ) : (
               <>
-                <p className="text-2xl font-bold text-white">游客模式</p>
-                <p className="text-xl text-white/70">登录后可同步参观记录</p>
+                <p className="text-2xl font-bold text-white">{t.guestMode}</p>
+                <p className="text-xl text-white/70">{t.guestModeDesc}</p>
               </>
             )}
           </div>
@@ -70,7 +81,7 @@ export default function SettingsPage() {
               className="px-3 py-2 bg-white/20 rounded-xl flex items-center justify-center leading-none"
               onClick={handleSignOut}
             >
-              <span className="text-xl text-white">退出</span>
+              <span className="text-xl text-white">{t.logout}</span>
             </button>
           ) : (
             <button
@@ -78,7 +89,7 @@ export default function SettingsPage() {
               className="px-3 py-2 bg-white/20 rounded-xl flex items-center justify-center leading-none"
               onClick={() => Taro.navigateTo({url: '/pages/login/index'})}
             >
-              <span className="text-xl text-white">登录</span>
+              <span className="text-xl text-white">{t.login}</span>
             </button>
           )}
         </div>
@@ -90,7 +101,7 @@ export default function SettingsPage() {
         <div className="bg-card rounded-2xl shadow-card p-4 mb-4">
           <div className="flex items-center gap-2 mb-4">
             <div className="i-mdi-format-size text-3xl text-primary" />
-            <span className="text-2xl font-bold text-foreground">字体大小</span>
+            <span className="text-2xl font-bold text-foreground">{t.fontSize}</span>
           </div>
           <div className="grid grid-cols-4 gap-2">
             {FONT_OPTIONS.map((opt) => (
@@ -108,9 +119,9 @@ export default function SettingsPage() {
 
           {/* 预览 */}
           <div className="mt-4 bg-muted rounded-xl p-3">
-            <p className="text-xl text-muted-foreground mb-1">预览效果</p>
+            <p className="text-xl text-muted-foreground mb-1">{t.previewLabel}</p>
             <p className={`${fontClass} text-foreground leading-relaxed`}>
-              马门溪龙是亚洲最大的蜥脚类恐龙之一，体长可达35米。
+              {t.previewText}
             </p>
           </div>
         </div>
@@ -119,7 +130,7 @@ export default function SettingsPage() {
         <div className="bg-card rounded-2xl shadow-card p-4 mb-4">
           <div className="flex items-center gap-2 mb-4">
             <div className="i-mdi-palette-outline text-3xl text-primary" />
-            <span className="text-2xl font-bold text-foreground">颜色主题</span>
+            <span className="text-2xl font-bold text-foreground">{t.colorTheme}</span>
           </div>
           <div className="flex flex-col gap-2">
             {THEME_OPTIONS.map((opt) => (
@@ -144,11 +155,39 @@ export default function SettingsPage() {
           </div>
         </div>
 
+        {/* 语言切换 */}
+        <div className="bg-card rounded-2xl shadow-card p-4 mb-4">
+          <div className="flex items-center gap-2 mb-4">
+            <div className="i-mdi-translate text-3xl text-primary" />
+            <span className="text-2xl font-bold text-foreground">{t.language}</span>
+          </div>
+          <div className="flex gap-3">
+            {(['zh', 'en'] as const).map((l) => (
+              <button
+                key={l}
+                type="button"
+                className={`flex-1 py-3 rounded-xl flex items-center justify-center leading-none transition border-2 ${lang === l ? 'bg-primary/10 border-primary' : 'bg-muted border-transparent'}`}
+                onClick={() => {
+                  setLang(l)
+                  // 切换后立即更新当前页导航标题
+                  const labels: Record<string, string> = {zh: '设置', en: 'Settings'}
+                  Taro.setNavigationBarTitle({title: labels[l] ?? '设置'})
+                }}
+              >
+                <span className={`text-2xl font-medium ${lang === l ? 'text-primary' : 'text-foreground'}`}>
+                  {l === 'zh' ? t.langZh : t.langEn}
+                </span>
+                {lang === l && <div className="i-mdi-check-circle text-2xl text-primary ml-2" />}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* 字幕偏好 */}
         <div className="bg-card rounded-2xl shadow-card p-4 mb-4">
           <div className="flex items-center gap-2 mb-4">
             <div className="i-mdi-closed-caption text-3xl text-primary" />
-            <span className="text-2xl font-bold text-foreground">字幕偏好</span>
+            <span className="text-2xl font-bold text-foreground">{t.captionPref}</span>
           </div>
 
           {/* 关键词高亮 */}
@@ -158,8 +197,8 @@ export default function SettingsPage() {
           >
             <div className="i-mdi-marker-outline text-2xl text-muted-foreground" />
             <div className="flex-1">
-              <p className="text-2xl text-foreground">关键词高亮</p>
-              <p className="text-xl text-muted-foreground">自动高亮展品名称和科学术语</p>
+              <p className="text-2xl text-foreground">{t.keywordHighlightLabel}</p>
+              <p className="text-xl text-muted-foreground">{t.keywordHighlightDesc}</p>
             </div>
             <div
               className={`w-12 h-7 rounded-full transition relative flex-shrink-0 ${keywordHighlight ? 'bg-primary' : 'bg-muted'}`}
@@ -175,7 +214,7 @@ export default function SettingsPage() {
         <div className="bg-card rounded-2xl shadow-card p-4 mb-4">
           <div className="flex items-center gap-2 mb-4">
             <div className="i-mdi-lightning-bolt text-3xl text-primary" />
-            <span className="text-2xl font-bold text-foreground">快捷功能</span>
+            <span className="text-2xl font-bold text-foreground">{t.quickFunctions}</span>
           </div>
           <div className="flex flex-col gap-1">
             <button
@@ -184,7 +223,7 @@ export default function SettingsPage() {
               onClick={() => Taro.navigateTo({url: '/pages/caption/index'})}
             >
               <div className="i-mdi-microphone text-2xl text-primary" />
-              <span className="text-2xl text-foreground flex-1">启动实时字幕</span>
+              <span className="text-2xl text-foreground flex-1">{t.startCaption2}</span>
               <div className="i-mdi-chevron-right text-2xl text-muted-foreground" />
             </button>
             <div className="h-px bg-border" />
@@ -194,7 +233,7 @@ export default function SettingsPage() {
               onClick={() => Taro.navigateTo({url: '/pages/about/index'})}
             >
               <div className="i-mdi-information-outline text-2xl text-primary" />
-              <span className="text-2xl text-foreground flex-1">关于回声桥</span>
+              <span className="text-2xl text-foreground flex-1">{t.aboutApp}</span>
               <div className="i-mdi-chevron-right text-2xl text-muted-foreground" />
             </button>
           </div>
@@ -205,7 +244,7 @@ export default function SettingsPage() {
           <div className="bg-card rounded-2xl shadow-card p-4 mb-4">
             <div className="flex items-center gap-2 mb-4">
               <div className="i-mdi-shield-crown-outline text-3xl text-primary" />
-              <span className="text-2xl font-bold text-foreground">管理员</span>
+              <span className="text-2xl font-bold text-foreground">{t.adminPanel}</span>
             </div>
             <button
               type="button"
@@ -213,7 +252,7 @@ export default function SettingsPage() {
               onClick={() => Taro.navigateTo({url: '/pages/admin/index'})}
             >
               <div className="i-mdi-view-dashboard-outline text-2xl text-primary" />
-              <span className="text-2xl text-primary flex-1">管理员后台</span>
+              <span className="text-2xl text-primary flex-1">{t.adminBackend}</span>
               <div className="i-mdi-chevron-right text-2xl text-primary" />
             </button>
           </div>
@@ -226,7 +265,7 @@ export default function SettingsPage() {
           onClick={handleReset}
         >
           <div className="i-mdi-restore text-2xl" />
-          恢复默认设置
+          {t.resetSettings}
         </button>
       </div>
     </div>
