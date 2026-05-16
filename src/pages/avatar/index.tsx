@@ -1,8 +1,15 @@
 import {useState, useCallback, useEffect, useMemo} from 'react'
-import Taro, {useShareAppMessage, useShareTimeline} from '@tarojs/taro'
+import Taro, {useShareAppMessage, useShareTimeline, useDidShow} from '@tarojs/taro'
+import {WebView} from '@tarojs/components'
 import {useAuth} from '@/contexts/AuthContext'
-import {fetchAvatarPreference, saveAvatarPreference} from '@/db/api'
+import {
+  fetchAvatarPreference, saveAvatarPreference,
+  fetchMyModels, saveModelRecord, deleteModel, toggleModelPublic,
+  type AvatarModel,
+} from '@/db/api'
 import {AVATAR_CATALOG, type AvatarConfig} from '@/db/types'
+import {selectMessageFile, uploadToSupabase} from '@/utils/upload'
+import {supabase} from '@/client/supabase'
 
 // 手语动作帧序列（纯CSS关键帧动画）
 const SIGN_PHRASES = [
@@ -164,6 +171,11 @@ export default function AvatarPage() {
   useShareTimeline(() => ({title: '回声桥 — AI手语数字人'}))
 
   const {user} = useAuth()
+
+  // 标签页：avatar=数字人形象  models=3D模型库
+  const [tab, setTab] = useState<'avatar' | 'models'>('avatar')
+
+  // ─── 数字人形象 state ─────────────────────────────────────────────
   const [selectedId, setSelectedId] = useState<string>('xiao_ming')
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentPhraseIdx, setCurrentPhraseIdx] = useState(0)
@@ -199,7 +211,6 @@ export default function AvatarPage() {
       return
     }
     setIsPlaying(true)
-    // 自动轮播手语词汇
     let idx = 0
     setCurrentPhraseIdx(0)
     const timer = setInterval(() => {
@@ -212,6 +223,148 @@ export default function AvatarPage() {
       setCurrentPhraseIdx(idx)
     }, 2000)
   }, [isPlaying])
+
+  // ─── 3D 模型库 state ──────────────────────────────────────────────
+  const [models, setModels] = useState<AvatarModel[]>([])
+  const [loadingModels, setLoadingModels] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)  // WebView 地址
+  const [uploadProgress, setUploadProgress] = useState(0)
+
+  const supabaseUrl = process.env.TARO_APP_SUPABASE_URL || ''
+  const viewerBase = `${supabaseUrl}/functions/v1/model-viewer`
+
+  const loadModels = useCallback(async () => {
+    if (!user) return
+    setLoadingModels(true)
+    try {
+      const list = await fetchMyModels()
+      setModels(list)
+    } catch {
+      Taro.showToast({title: '加载模型列表失败', icon: 'none'})
+    } finally {
+      setLoadingModels(false)
+    }
+  }, [user])
+
+  useEffect(() => {
+    if (tab === 'models') loadModels()
+  }, [tab, loadModels])
+
+  useDidShow(() => {
+    if (tab === 'models') loadModels()
+  })
+
+  /** 选择并上传 GLB 文件 */
+  const handleUploadModel = useCallback(async () => {
+    if (!user) {
+      Taro.showToast({title: '请先登录', icon: 'none'})
+      return
+    }
+    // 选择文件（从聊天文件或系统文件选择器）
+    const file = await selectMessageFile({
+      count: 1,
+      type: 'file',
+      extension: ['glb'],
+    })
+    if (!file) return
+
+    const fileName = (file as any).name || 'model.glb'
+    if (!fileName.toLowerCase().endsWith('.glb')) {
+      Taro.showToast({title: '请选择 .glb 格式文件', icon: 'none'})
+      return
+    }
+    const modelName = fileName.replace(/\.glb$/i, '')
+
+    setUploading(true)
+    setUploadProgress(10)
+    try {
+      // 为 GLB 补充 type 字段（微信选文件可能缺 type）
+      const fileWithType = {
+        ...(file as any),
+        type: (file as any).type || 'model/gltf-binary',
+      }
+      const result = await uploadToSupabase(fileWithType as any, {
+        bucket: 'models',
+        userId: user.id,
+      })
+      if (!result.success || !result.data) {
+        throw new Error(result.error || '上传失败')
+      }
+      setUploadProgress(80)
+      const {data: urlData} = supabase.storage.from('models').getPublicUrl(result.data.path)
+      await saveModelRecord({
+        user_id: user.id,
+        name: modelName,
+        file_path: result.data.path,
+        file_url: urlData.publicUrl,
+        file_size: (file as any).size,
+      })
+      setUploadProgress(100)
+      Taro.showToast({title: '上传成功', icon: 'success'})
+      await loadModels()
+    } catch (err: any) {
+      Taro.showToast({title: err.message || '上传失败', icon: 'none'})
+    } finally {
+      setUploading(false)
+      setUploadProgress(0)
+    }
+  }, [user, loadModels])
+
+  /** 打开 WebView 预览 */
+  const handlePreview = useCallback((model: AvatarModel) => {
+    const url = `${viewerBase}?url=${encodeURIComponent(model.file_url)}&name=${encodeURIComponent(model.name)}`
+    setPreviewUrl(url)
+  }, [viewerBase])
+
+  /** 删除模型 */
+  const handleDelete = useCallback((model: AvatarModel) => {
+    Taro.showModal({
+      title: '删除确认',
+      content: `确定删除「${model.name}」吗？`,
+      success: async (res) => {
+        if (!res.confirm) return
+        try {
+          await deleteModel(model.id, model.file_path)
+          setModels(prev => prev.filter(m => m.id !== model.id))
+          Taro.showToast({title: '已删除', icon: 'success'})
+        } catch {
+          Taro.showToast({title: '删除失败', icon: 'none'})
+        }
+      },
+    })
+  }, [])
+
+  /** 切换公开/私有 */
+  const handleTogglePublic = useCallback(async (model: AvatarModel) => {
+    try {
+      await toggleModelPublic(model.id, !model.is_public)
+      setModels(prev => prev.map(m => m.id === model.id ? {...m, is_public: !m.is_public} : m))
+    } catch {
+      Taro.showToast({title: '操作失败', icon: 'none'})
+    }
+  }, [])
+
+  // WebView 预览模式（全屏）
+  if (previewUrl) {
+    return (
+      <div style={{height: '100vh', display: 'flex', flexDirection: 'column'}}>
+        {/* 顶部关闭栏 */}
+        <div className="flex items-center gap-3 px-4 py-3 bg-background border-b border-border">
+          <button
+            type="button"
+            className="w-14 h-14 rounded-xl bg-gradient-primary flex items-center justify-center leading-none"
+            onClick={() => setPreviewUrl(null)}
+          >
+            <div className="i-mdi-arrow-left text-3xl text-white" />
+          </button>
+          <span className="text-2xl font-bold text-foreground">3D 模型预览</span>
+          <span className="text-xl text-muted-foreground ml-2">双指缩放 · 拖动旋转</span>
+        </div>
+        <WebView src={previewUrl} style={{flex: 1}} />
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -243,7 +396,7 @@ export default function AvatarPage() {
       <div className="bg-gradient-hero px-6 pt-6 pb-8">
         <button
           type="button"
-          className="w-10 h-10 flex items-center justify-center leading-none mb-3"
+          className="w-14 h-14 rounded-xl bg-gradient-primary flex items-center justify-center leading-none mb-3"
           onClick={() => {
             const pages = Taro.getCurrentPages()
             if (pages.length > 1) Taro.navigateBack()
@@ -262,6 +415,133 @@ export default function AvatarPage() {
           <span className="text-xl text-white/80">Demo 演示版</span>
         </div>
       </div>
+
+      {/* Tab 切换 */}
+      <div className="px-6 mt-5">
+        <div className="flex bg-muted rounded-2xl p-1 gap-1">
+          {([
+            {key: 'avatar', icon: 'i-mdi-robot-happy', label: '数字人形象'},
+            {key: 'models', icon: 'i-mdi-cube-outline', label: '3D模型库'},
+          ] as const).map(t => (
+            <button
+              key={t.key}
+              type="button"
+              className={`flex-1 py-3 rounded-xl flex items-center justify-center leading-none gap-2 text-2xl font-medium transition ${tab === t.key ? 'bg-card shadow-card text-primary' : 'text-muted-foreground'}`}
+              onClick={() => setTab(t.key)}
+            >
+              <div className={`${t.icon} text-2xl`} />
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* ══════════ 3D 模型库 Tab ══════════ */}
+      {tab === 'models' && (
+        <div className="px-6 mt-5 pb-10">
+          {/* 上传入口 */}
+          <button
+            type="button"
+            className={`w-full py-5 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-2 transition mb-5 ${uploading ? 'border-primary/40 bg-primary/5' : 'border-primary bg-primary/10'}`}
+            onClick={handleUploadModel}
+          >
+            {uploading ? (
+              <>
+                <div className="i-mdi-loading text-5xl text-primary animate-spin" />
+                <span className="text-2xl font-bold text-primary">上传中 {uploadProgress}%</span>
+                <span className="text-xl text-muted-foreground">请稍候，正在处理 GLB 文件</span>
+              </>
+            ) : (
+              <>
+                <div className="i-mdi-cube-send text-5xl text-primary" />
+                <span className="text-2xl font-bold text-primary">上传 GLB 模型</span>
+                <span className="text-xl text-muted-foreground">从聊天文件或设备选择 .glb 文件</span>
+                <span className="text-xl text-muted-foreground">最大 50 MB</span>
+              </>
+            )}
+          </button>
+
+          {/* 说明提示 */}
+          <div className="bg-card rounded-2xl shadow-card p-4 mb-5 flex gap-3 items-start">
+            <div className="i-mdi-information-outline text-2xl text-primary mt-1 shrink-0" />
+            <div className="flex flex-col gap-1">
+              <span className="text-2xl font-bold text-foreground">使用说明</span>
+              <span className="text-xl text-muted-foreground">支持 GLB 格式（glTF 2.0 二进制），含材质、贴图、动画的单文件格式</span>
+              <span className="text-xl text-muted-foreground">预览页支持旋转、缩放、自动旋转</span>
+            </div>
+          </div>
+
+          {/* 模型列表 */}
+          {!user ? (
+            <div className="flex flex-col items-center gap-3 py-12">
+              <div className="i-mdi-account-lock-outline text-6xl text-muted-foreground" />
+              <span className="text-2xl text-muted-foreground">登录后上传和管理 3D 模型</span>
+            </div>
+          ) : loadingModels ? (
+            <div className="flex flex-col items-center gap-3 py-12">
+              <div className="i-mdi-loading text-5xl text-primary animate-spin" />
+              <span className="text-2xl text-muted-foreground">加载中…</span>
+            </div>
+          ) : models.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 py-12">
+              <div className="i-mdi-cube-off-outline text-6xl text-muted-foreground" />
+              <span className="text-2xl text-muted-foreground">还没有上传任何 3D 模型</span>
+              <span className="text-xl text-muted-foreground">点击上方按钮上传第一个 GLB 文件</span>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              {models.map(model => (
+                <div key={model.id} className="bg-card rounded-2xl shadow-card p-4">
+                  <div className="flex items-center gap-3 mb-3">
+                    <div className="w-14 h-14 rounded-xl bg-gradient-primary flex items-center justify-center shrink-0">
+                      <div className="i-mdi-cube-outline text-3xl text-white" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-2xl font-bold text-foreground truncate">{model.name}</p>
+                      <p className="text-xl text-muted-foreground">
+                        {model.file_size ? `${(model.file_size / 1024 / 1024).toFixed(1)} MB` : 'GLB 模型'}
+                        {' · '}
+                        {new Date(model.created_at).toLocaleDateString('zh-CN')}
+                      </p>
+                    </div>
+                    <div className={`px-2 py-1 rounded-lg text-xl ${model.is_public ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'}`}>
+                      {model.is_public ? '公开' : '私有'}
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="flex-1 py-3 rounded-xl bg-gradient-primary flex items-center justify-center leading-none gap-2 text-xl text-white font-medium"
+                      onClick={() => handlePreview(model)}
+                    >
+                      <div className="i-mdi-eye-outline text-2xl" />
+                      预览
+                    </button>
+                    <button
+                      type="button"
+                      className="flex-1 py-3 rounded-xl bg-muted flex items-center justify-center leading-none gap-2 text-xl text-muted-foreground font-medium"
+                      onClick={() => handleTogglePublic(model)}
+                    >
+                      <div className={`${model.is_public ? 'i-mdi-lock-outline' : 'i-mdi-earth'} text-2xl`} />
+                      {model.is_public ? '设为私有' : '设为公开'}
+                    </button>
+                    <button
+                      type="button"
+                      className="w-14 h-14 rounded-xl bg-destructive/10 flex items-center justify-center leading-none"
+                      onClick={() => handleDelete(model)}
+                    >
+                      <div className="i-mdi-delete-outline text-2xl text-destructive" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ══════════ 数字人形象 Tab ══════════ */}
+      {tab === 'avatar' && <>
 
       {/* 数字人展示区 */}
       <div className="px-6 mt-6">
@@ -382,6 +662,8 @@ export default function AvatarPage() {
           登录后可将偏好同步至云端
         </p>
       </div>
+
+      </> /* end tab === 'avatar' */}
     </div>
   )
 }

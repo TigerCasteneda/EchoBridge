@@ -188,7 +188,7 @@ export default function AdminEditPage() {
       <div className="bg-gradient-hero px-6 pt-6 pb-6">
         <button
           type="button"
-          className="w-10 h-10 flex items-center justify-center leading-none mb-3"
+          className="w-14 h-14 rounded-xl bg-gradient-primary flex items-center justify-center leading-none mb-3"
           onClick={() => {
             const pages = Taro.getCurrentPages()
             if (pages.length > 1) Taro.navigateBack()

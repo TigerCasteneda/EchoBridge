@@ -116,14 +116,14 @@ export default function ExhibitPage() {
         <p className={`text-2xl text-muted-foreground text-center`}>请重新扫描展品二维码</p>
         <button
           type="button"
-          className="mt-4 px-6 py-3 bg-primary rounded-xl flex items-center justify-center leading-none text-primary-foreground text-2xl"
+          className="mt-4 w-14 h-14 rounded-xl bg-gradient-primary flex items-center justify-center leading-none"
           onClick={() => {
             const pages = Taro.getCurrentPages()
             if (pages.length > 1) Taro.navigateBack()
             else Taro.switchTab({url: '/pages/home/index'})
           }}
         >
-          返回
+          <div className="i-mdi-arrow-left text-3xl text-white" />
         </button>
       </div>
     )
@@ -149,7 +149,7 @@ export default function ExhibitPage() {
         {/* 返回按钮 */}
         <button
           type="button"
-          className="absolute top-4 left-4 w-12 h-12 rounded-full bg-black/30 flex items-center justify-center leading-none"
+          className="absolute top-4 left-4 w-14 h-14 rounded-xl bg-gradient-primary flex items-center justify-center leading-none"
           onClick={() => {
             const pages = Taro.getCurrentPages()
             if (pages.length > 1) Taro.navigateBack()

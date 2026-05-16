@@ -427,3 +427,58 @@ export async function deleteZone(
 ): Promise<{success: boolean; error?: string}> {
   return adminManage('delete_zone', {id})
 }
+
+// ─── 3D 模型 ────────────────────────────────────────────────────────────────
+
+export interface AvatarModel {
+  id: string
+  user_id: string
+  name: string
+  description: string | null
+  file_path: string
+  file_url: string
+  file_size: number | null
+  thumbnail_url: string | null
+  is_public: boolean
+  created_at: string
+}
+
+/** 获取当前用户的模型列表 */
+export async function fetchMyModels(): Promise<AvatarModel[]> {
+  const {data, error} = await supabase
+    .from('avatar_models')
+    .select('*')
+    .order('created_at', {ascending: false})
+    .limit(50)
+  if (error) throw error
+  return Array.isArray(data) ? data : []
+}
+
+/** 保存模型记录（上传完成后调用） */
+export async function saveModelRecord(payload: {
+  user_id: string
+  name: string
+  description?: string
+  file_path: string
+  file_url: string
+  file_size?: number
+}): Promise<void> {
+  const {error} = await supabase.from('avatar_models').insert(payload)
+  if (error) throw error
+}
+
+/** 删除模型（同时从 Storage 删除文件） */
+export async function deleteModel(id: string, filePath: string): Promise<void> {
+  await supabase.storage.from('models').remove([filePath])
+  const {error} = await supabase.from('avatar_models').delete().eq('id', id)
+  if (error) throw error
+}
+
+/** 切换模型公开/私有状态 */
+export async function toggleModelPublic(id: string, isPublic: boolean): Promise<void> {
+  const {error} = await supabase
+    .from('avatar_models')
+    .update({is_public: isPublic})
+    .eq('id', id)
+  if (error) throw error
+}

@@ -203,7 +203,7 @@ export default function CaptionPage() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              className="w-10 h-10 flex items-center justify-center leading-none"
+              className="w-14 h-14 rounded-xl bg-gradient-primary flex items-center justify-center leading-none"
               onClick={() => {
                 const pages = Taro.getCurrentPages()
                 if (pages.length > 1) Taro.navigateBack()
